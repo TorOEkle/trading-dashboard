@@ -41,7 +41,7 @@
   <header>
     <div class="logo">
       <span class="logo-mark">◈</span>
-      <span class="logo-text">FLOW</span>
+      <span class="logo-text">FLOW by Ekle</span>
     </div>
     <div class="clock">{currentTime}</div>
     <div class="status">

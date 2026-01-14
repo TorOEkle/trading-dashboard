@@ -37,18 +37,16 @@ A visually stunning trading dashboard that transforms market data into art. Buil
 ### 1. Set Up Python Environment
 
 ```bash
-# Create virtual environment (optional but recommended)
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
+# Create virtual environment and install dependencies
+uv venv
+uv pip install -r requirements.txt
 
-# Install dependencies
-pip install -r requirements.txt
 ```
 
 ### 2. Generate Trading Data
 
 ```bash
-python simulate_data.py
+uv run python simulate_data.py
 ```
 
 This creates `trading.duckdb` with:
