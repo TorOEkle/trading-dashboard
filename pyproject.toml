@@ -1,0 +1,19 @@
+[project]
+name = "trading-dashboard"
+version = "1.0.0"
+description = "A stunning trading visualization dashboard"
+requires-python = ">=3.10"
+dependencies = [
+    "duckdb>=0.9.0",
+    "fastapi>=0.109.0",
+    "uvicorn>=0.27.0",
+    "pandas>=2.0.0",
+    "numpy>=1.24.0",
+]
+
+[project.scripts]
+simulate = "simulate_data:main"
+api = "uvicorn:main"
+
+[tool.uv]
+dev-dependencies = []
