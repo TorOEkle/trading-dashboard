@@ -13,11 +13,21 @@ A real-time visualization of Norwegian gas pipelines, LNG vessels, offshore plat
 - **Real-time Stats** - gas flow, production volumes, Brent/TTF prices
 - **Hover Tooltips** - detailed information on click/hover
 
-## Tech Stack
+## Architecture
 
-- **Frontend**: Svelte 5, D3.js, Vite
-- **Backend**: FastAPI, DuckDB
-- **Data**: Simulated based on real Norwegian infrastructure
+```
+┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐
+│  Python Script  │────▶│     DuckDB      │◀────│    FastAPI      │
+│  (simulation)   │     │   (storage)     │     │   (REST API)    │
+└─────────────────┘     └─────────────────┘     └────────┬────────┘
+                                                         │
+                                                         ▼
+                                                ┌─────────────────┐
+                                                │  Svelte Frontend │
+                                                │  (visualization) │
+                                                └─────────────────┘
+```
+
 
 ## Quick Start
 
