@@ -1,180 +1,153 @@
-# FLOW — Global Trading Visualization Dashboard
+# NORFLOW - Norwegian Energy Infrastructure Dashboard
 
-A visually stunning trading dashboard that transforms market data into art. Built with **Python**, **DuckDB**, **FastAPI**, and **Svelte**.
+A real-time visualization of Norwegian gas pipelines, LNG vessels, offshore platforms, and terminals exporting to Europe.
 
-![Dashboard Preview](./preview.png)
+![NORFLOW Dashboard](screenshot.png)
 
-## ✨ Features
+## Features
 
-- **Animated 3D Globe** — Watch capital flow between global exchanges in real-time with animated arcs
-- **Candlestick Charts** — Professional-grade OHLCV visualization with volume overlay
-- **Order Flow Pulse** — Particle-based visualization showing buy/sell pressure
-- **Live Market Ticker** — Scrolling price updates across all tracked symbols
+- **Interactive Europe Map** with D3.js projection centered on Norway/North Sea
+- **Animated Pipeline Flow** - pulsing energy packets showing gas movement
+- **LNG Vessel Tracking** - ships with historical trails from Melkøya to European terminals
+- **Offshore Platforms** - production data from Troll, Ekofisk, Snøhvit, etc.
+- **Real-time Stats** - gas flow, production volumes, Brent/TTF prices
+- **Hover Tooltips** - detailed information on click/hover
 
-## 🏗️ Architecture
+## Tech Stack
 
-```
-┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐
-│  Python Script  │────▶│     DuckDB      │◀────│    FastAPI      │
-│  (simulation)   │     │   (storage)     │     │   (REST API)    │
-└─────────────────┘     └─────────────────┘     └────────┬────────┘
-                                                         │
-                                                         ▼
-                                                ┌─────────────────┐
-                                                │  Svelte Frontend │
-                                                │  (visualization) │
-                                                └─────────────────┘
-```
+- **Frontend**: Svelte 5, D3.js, Vite
+- **Backend**: FastAPI, DuckDB
+- **Data**: Simulated based on real Norwegian infrastructure
 
-## 🚀 Quick Start
+## Quick Start
 
-### Prerequisites
-
-- Python 3.9+
-- Node.js 18+
-- pnpm / npm / yarn
-
-### 1. Set Up Python Environment
+### 1. Backend Setup
 
 ```bash
-# Create virtual environment and install dependencies
+cd dashboard
+
+# Create virtual environment
 uv venv
+.venv\Scripts\activate
 uv pip install -r requirements.txt
 
+# Generate simulated data
+python simulate_data.py
+
+# Start API server
+python -m uvicorn api:app --reload --port 8000
 ```
 
-### 2. Generate Trading Data
-
-```bash
-uv run python simulate_data.py
-```
-
-This creates `trading.duckdb` with:
-- 8 stock symbols (AAPL, GOOGL, MSFT, AMZN, TSLA, NVDA, META, JPM)
-- ~16,000 OHLCV candlestick records
-- ~10,000 order flow events across 8 global exchanges
-- ~1,000 exchange-to-exchange capital flow records
-
-### 3. Start the API Server
-
-```bash
-uvicorn api:app --reload --port 8000
-```
-
-API available at `http://localhost:8000`
-
-**Available Endpoints:**
-| Endpoint | Description |
-|----------|-------------|
-| `GET /symbols` | List all trading symbols |
-| `GET /exchanges` | Get exchange geospatial data |
-| `GET /ohlcv/{symbol}` | Candlestick data for a symbol |
-| `GET /order-flow` | Order flow with optional filters |
-| `GET /order-flow/aggregated` | Volume aggregated by exchange |
-| `GET /exchange-flow` | Capital flow between exchanges |
-| `GET /market-summary` | Overall market statistics |
-
-### 4. Start the Frontend
+### 2. Frontend Setup
 
 ```bash
 cd frontend
+
+# Install dependencies
 npm install
+
+# Start development server
 npm run dev
 ```
 
-Dashboard available at `http://localhost:5173`
+### 3. Open Dashboard
 
-## 🎨 Design Philosophy
+Visit `http://localhost:5173` in your browser.
 
-This dashboard embraces **"data as art"**:
+## Data Sources (for future real data integration)
 
-- **Dark, cinematic aesthetic** with subtle gradients and noise textures
-- **Continuous motion** — the globe rotates, particles flow, arcs animate
-- **Typography-forward** — Space Mono for data, Syne for display
-- **Generous negative space** — visualizations breathe
-- **Accent colors with purpose** — teal (#00d4aa) for bullish, coral (#ff4976) for bearish
+- **Pipelines**: [SciGRID_gas](https://zenodo.org/record/4767098) - European gas network GeoJSON
+- **Platforms**: [Norwegian Petroleum Directorate](https://factpages.sodir.no/) - offshore infrastructure
+- **LNG Terminals**: [Global Energy Monitor](https://globalenergymonitor.org/projects/global-gas-infrastructure-tracker/)
+- **Ship Tracking**: MarineTraffic, VesselFinder (AIS data)
+- **Prices**: ICE Brent futures, TTF gas prices
 
-## 📁 Project Structure
+## Project Structure
 
 ```
-trading-dashboard/
-├── simulate_data.py      # Data generation with GBM price model
-├── api.py                # FastAPI server
-├── trading.duckdb        # DuckDB database (generated)
-├── requirements.txt      # Python dependencies
+norway-energy/
+├── api.py                 # FastAPI server
+├── simulate_data.py       # Data generation script
+├── requirements.txt       # Python dependencies
+├── norway_energy.duckdb   # Generated database (after running simulate_data.py)
 └── frontend/
+    ├── index.html
     ├── package.json
     ├── vite.config.js
-    ├── index.html
+    ├── svelte.config.js
     └── src/
         ├── main.js
         ├── App.svelte
         └── components/
-            ├── CandlestickChart.svelte
-            ├── GlobeFlow.svelte
-            ├── OrderPulse.svelte
-            └── MarketTicker.svelte
+            ├── EuropeMap.svelte    # Main map visualization
+            ├── InfoPanel.svelte    # Detail panel on click
+            ├── StatsBar.svelte     # Bottom stats bar
+            └── PriceRibbon.svelte  # Price ticker
 ```
 
-## 🔧 Customization
+## API Endpoints
 
-### Add New Symbols
+| Endpoint | Description |
+|----------|-------------|
+| `GET /terminals` | All Norwegian and European terminals |
+| `GET /pipelines` | Pipeline routes with waypoints |
+| `GET /platforms` | Offshore platforms |
+| `GET /vessels` | LNG vessels with current positions |
+| `GET /vessels/{id}/trail` | Historical vessel positions |
+| `GET /pipelines/flow` | Current flow rates |
+| `GET /pipelines/{id}/flow` | Flow history for a pipeline |
+| `GET /production` | Platform production data |
+| `GET /prices` | Brent, TTF, NBP price history |
+| `GET /summary` | Overall system summary |
 
-Edit `SYMBOLS` in `simulate_data.py`:
+## Infrastructure Covered
 
-```python
-SYMBOLS = ["AAPL", "GOOGL", "MSFT", "AMZN", "TSLA", "NVDA", "META", "JPM", "YOUR_SYMBOL"]
+### Pipelines
+- **Langeled** - Nyhamna → Easington (UK), 1166 km
+- **Europipe I & II** - Kårstø → Dornum (Germany)
+- **Franpipe** - Kårstø → Dunkerque (France)
+- **Zeepipe** - Kollsnes → Zeebrugge (Belgium)
+- **Norpipe** - Kårstø → Emden (Germany)
+- **Vesterled** - Kollsnes → St. Fergus (UK)
+
+### Terminals
+- **Melkøya (Hammerfest LNG)** - LNG export
+- **Kårstø** - Gas processing
+- **Kollsnes** - Gas processing
+- **Nyhamna** - Gas processing
+
+### Major Platforms
+- Troll A, Ekofisk, Sleipner, Ormen Lange, Snøhvit, Åsgard, Johan Sverdrup
+
+## Customization
+
+### Changing the Map Center
+In `EuropeMap.svelte`, modify the projection:
+
+```javascript
+let projection = $derived(
+  d3.geoMercator()
+    .center([8, 58])  // [longitude, latitude]
+    .scale(width * 1.8)
+    .translate([width / 2, height / 2])
+);
 ```
 
-### Add New Exchanges
+### Adding New Pipelines
+Edit `simulate_data.py` and add to the `PIPELINES` array with waypoints.
 
-Edit `EXCHANGES` in `simulate_data.py`:
+### Styling
+The dashboard uses a Nordic industrial aesthetic with:
+- Font: JetBrains Mono (data), DM Sans (UI)
+- Colors: Deep ocean blues, teal accents (#00d4aa), orange for oil (#ff6b35)
 
-```python
-EXCHANGES = [
-    # ... existing exchanges
-    {"id": "BSE", "name": "Bombay Stock Exchange", "lat": 18.9311, "lon": 72.8334, "timezone": "Asia/Kolkata", "color": "#FF9933"},
-]
-```
+## License
 
-### Modify Color Theme
+MIT License - Feel free to use and modify.
 
-CSS variables are defined in `App.svelte`. Key colors:
-- Bullish/Buy: `#00d4aa`
-- Bearish/Sell: `#ff4976`
-- Background: `#0a0a0f`
+## Credits
 
-## 🚢 Production Deployment
-
-### Backend
-
-```bash
-uvicorn api:app --host 0.0.0.0 --port 8000 --workers 4
-```
-
-Or with Docker:
-
-```dockerfile
-FROM python:3.11-slim
-WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-COPY . .
-CMD ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "8000"]
-```
-
-### Frontend
-
-```bash
-cd frontend
-npm run build
-# Serve the dist/ folder with any static file server
-```
-
-## 📜 License
-
-MIT
-
----
-
-Built with 🖤 for data artists
+Built with data inspired by:
+- Gassco (Norwegian gas transport operator)
+- Norwegian Petroleum Directorate
+- Global Energy Monitor

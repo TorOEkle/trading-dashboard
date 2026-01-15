@@ -1,314 +1,414 @@
 """
-FastAPI server for Trading Dashboard
-Serves OHLCV, order flow, and geospatial exchange data from DuckDB.
+FastAPI server for Norwegian Energy Infrastructure Dashboard
+Serves pipeline, terminal, vessel, and production data from DuckDB
 """
 
 from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from typing import Optional
 import duckdb
+import json
 from pathlib import Path
 from datetime import datetime, timedelta
 
 app = FastAPI(
-    title="Trading Dashboard API",
-    description="Real-time trading data and global exchange flow visualization",
+    title="Norwegian Energy Infrastructure API",
+    description="Real-time data for Norwegian gas pipelines, terminals, and LNG vessels",
     version="1.0.0"
 )
 
-# CORS for Svelte frontend
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # In production, specify your frontend URL
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-DB_PATH = Path(__file__).parent / "trading.duckdb"
+DB_PATH = Path(__file__).parent / "norway_energy.duckdb"
 
 
 def get_db():
-    """Get database connection."""
     return duckdb.connect(str(DB_PATH), read_only=True)
 
 
 @app.get("/")
 async def root():
-    """API health check and info."""
     return {
         "status": "online",
-        "api": "Trading Dashboard",
+        "api": "Norwegian Energy Infrastructure",
         "endpoints": [
-            "/exchanges",
-            "/ohlcv/{symbol}",
-            "/order-flow",
-            "/exchange-flow",
-            "/symbols",
-            "/market-summary"
+            "/terminals",
+            "/pipelines",
+            "/platforms",
+            "/vessels",
+            "/vessels/positions",
+            "/vessels/{vessel_id}/trail",
+            "/pipelines/flow",
+            "/pipelines/{pipeline_id}/flow",
+            "/production",
+            "/prices",
+            "/summary"
         ]
     }
 
 
-@app.get("/symbols")
-async def get_symbols():
-    """Get all available trading symbols."""
+@app.get("/terminals")
+async def get_terminals(type: Optional[str] = None):
+    """Get all terminals (Norwegian and European)."""
     conn = get_db()
-    result = conn.execute("SELECT DISTINCT symbol FROM ohlcv ORDER BY symbol").fetchall()
+    
+    query = "SELECT * FROM terminals"
+    if type:
+        query += f" WHERE type = '{type}'"
+    
+    result = conn.execute(query).fetchall()
+    columns = ["id", "name", "lat", "lon", "type", "country", "capacity_bcm_year", "operator", "color"]
     conn.close()
-    return {"symbols": [row[0] for row in result]}
+    
+    return {
+        "terminals": [dict(zip(columns, row)) for row in result]
+    }
 
 
-@app.get("/exchanges")
-async def get_exchanges():
-    """Get all exchanges with their geospatial data."""
+@app.get("/pipelines")
+async def get_pipelines():
+    """Get all pipelines with their waypoints."""
     conn = get_db()
+    
     result = conn.execute("""
-        SELECT id, name, lat, lon, timezone, color 
-        FROM exchanges
+        SELECT id, name, type, from_terminal, to_terminal, 
+               length_km, diameter_inch, capacity_bcm_year, waypoints, color
+        FROM pipelines
     """).fetchall()
     conn.close()
     
-    return {
-        "exchanges": [
-            {
-                "id": row[0],
-                "name": row[1],
-                "lat": row[2],
-                "lon": row[3],
-                "timezone": row[4],
-                "color": row[5]
-            }
-            for row in result
-        ]
-    }
+    pipelines = []
+    for row in result:
+        pipelines.append({
+            "id": row[0],
+            "name": row[1],
+            "type": row[2],
+            "from_terminal": row[3],
+            "to_terminal": row[4],
+            "length_km": row[5],
+            "diameter_inch": row[6],
+            "capacity_bcm_year": row[7],
+            "waypoints": json.loads(row[8]) if row[8] else [],
+            "color": row[9]
+        })
+    
+    return {"pipelines": pipelines}
 
 
-@app.get("/ohlcv/{symbol}")
-async def get_ohlcv(
-    symbol: str,
-    limit: int = Query(default=500, le=5000),
-    offset: int = Query(default=0, ge=0)
-):
-    """Get OHLCV candlestick data for a symbol."""
+@app.get("/platforms")
+async def get_platforms():
+    """Get all offshore platforms."""
     conn = get_db()
     
     result = conn.execute("""
-        SELECT timestamp, symbol, open, high, low, close, volume
-        FROM ohlcv
-        WHERE symbol = ?
-        ORDER BY timestamp DESC
-        LIMIT ? OFFSET ?
-    """, [symbol.upper(), limit, offset]).fetchall()
-    
+        SELECT id, name, lat, lon, type, production_mscm_day, operator
+        FROM platforms
+    """).fetchall()
     conn.close()
     
+    columns = ["id", "name", "lat", "lon", "type", "production_mscm_day", "operator"]
     return {
-        "symbol": symbol.upper(),
-        "count": len(result),
-        "data": [
-            {
-                "timestamp": row[0].isoformat(),
-                "open": round(row[2], 2),
-                "high": round(row[3], 2),
-                "low": round(row[4], 2),
-                "close": round(row[5], 2),
-                "volume": row[6]
-            }
-            for row in reversed(result)  # Chronological order
-        ]
+        "platforms": [dict(zip(columns, row)) for row in result]
     }
 
 
-@app.get("/order-flow")
-async def get_order_flow(
-    symbol: Optional[str] = None,
-    exchange: Optional[str] = None,
-    limit: int = Query(default=1000, le=10000)
-):
-    """Get order flow data with optional filters."""
+@app.get("/vessels")
+async def get_vessels():
+    """Get all LNG vessels with their current positions."""
     conn = get_db()
     
-    query = """
-        SELECT timestamp, symbol, exchange_id, exchange_lat, exchange_lon,
-               side, size, price, value
-        FROM order_flow
-        WHERE 1=1
-    """
-    params = []
-    
-    if symbol:
-        query += " AND symbol = ?"
-        params.append(symbol.upper())
-    
-    if exchange:
-        query += " AND exchange_id = ?"
-        params.append(exchange.upper())
-    
-    query += " ORDER BY timestamp DESC LIMIT ?"
-    params.append(limit)
-    
-    result = conn.execute(query, params).fetchall()
-    conn.close()
-    
-    return {
-        "count": len(result),
-        "data": [
-            {
-                "timestamp": row[0].isoformat(),
-                "symbol": row[1],
-                "exchange_id": row[2],
-                "lat": row[3],
-                "lon": row[4],
-                "side": row[5],
-                "size": row[6],
-                "price": round(row[7], 2),
-                "value": round(row[8], 2)
-            }
-            for row in result
-        ]
-    }
-
-
-@app.get("/order-flow/aggregated")
-async def get_order_flow_aggregated():
-    """Get order flow aggregated by exchange for visualization."""
-    conn = get_db()
-    
-    result = conn.execute("""
-        SELECT 
-            exchange_id,
-            exchange_lat,
-            exchange_lon,
-            COUNT(*) as order_count,
-            SUM(CASE WHEN side = 'buy' THEN value ELSE 0 END) as buy_volume,
-            SUM(CASE WHEN side = 'sell' THEN value ELSE 0 END) as sell_volume,
-            SUM(value) as total_volume
-        FROM order_flow
-        GROUP BY exchange_id, exchange_lat, exchange_lon
-        ORDER BY total_volume DESC
+    # Get vessel info
+    vessels = conn.execute("""
+        SELECT id, name, capacity_m3, imo FROM vessels
     """).fetchall()
     
-    conn.close()
-    
-    return {
-        "data": [
-            {
-                "exchange_id": row[0],
-                "lat": row[1],
-                "lon": row[2],
-                "order_count": row[3],
-                "buy_volume": round(row[4], 2),
-                "sell_volume": round(row[5], 2),
-                "total_volume": round(row[6], 2),
-                "buy_ratio": round(row[4] / row[6], 3) if row[6] > 0 else 0.5
-            }
-            for row in result
-        ]
-    }
-
-
-@app.get("/exchange-flow")
-async def get_exchange_flow(
-    flow_type: Optional[str] = None,
-    limit: int = Query(default=500, le=2000)
-):
-    """Get capital flow between exchanges for arc visualization."""
-    conn = get_db()
-    
-    query = """
-        SELECT source_id, source_lat, source_lon, source_color,
-               dest_id, dest_lat, dest_lon, dest_color,
-               volume, flow_type
-        FROM exchange_flow
-        WHERE 1=1
-    """
-    params = []
-    
-    if flow_type:
-        query += " AND flow_type = ?"
-        params.append(flow_type.lower())
-    
-    query += " ORDER BY volume DESC LIMIT ?"
-    params.append(limit)
-    
-    result = conn.execute(query, params).fetchall()
-    conn.close()
-    
-    return {
-        "count": len(result),
-        "data": [
-            {
-                "source": {
-                    "id": row[0],
-                    "lat": row[1],
-                    "lon": row[2],
-                    "color": row[3]
-                },
-                "dest": {
-                    "id": row[4],
-                    "lat": row[5],
-                    "lon": row[6],
-                    "color": row[7]
-                },
-                "volume": round(row[8], 2),
-                "flow_type": row[9]
-            }
-            for row in result
-        ]
-    }
-
-
-@app.get("/market-summary")
-async def get_market_summary():
-    """Get overall market summary statistics."""
-    conn = get_db()
-    
-    # Latest prices for each symbol
-    prices = conn.execute("""
+    # Get latest position for each vessel
+    positions = conn.execute("""
         WITH latest AS (
-            SELECT symbol, 
-                   FIRST(close) as close,
-                   FIRST(open) as open,
-                   FIRST(volume) as volume
-            FROM (SELECT * FROM ohlcv ORDER BY timestamp DESC)
-            GROUP BY symbol
+            SELECT vessel_id, MAX(timestamp) as max_ts
+            FROM vessel_positions
+            GROUP BY vessel_id
         )
-        SELECT symbol, close, open, volume,
-               ((close - open) / open * 100) as change_pct
-        FROM latest
-        ORDER BY symbol
-    """).fetchall()
-    
-    # Total volume by exchange
-    exchange_volume = conn.execute("""
-        SELECT exchange_id, SUM(value) as total_value, COUNT(*) as trades
-        FROM order_flow
-        GROUP BY exchange_id
-        ORDER BY total_value DESC
+        SELECT vp.*
+        FROM vessel_positions vp
+        JOIN latest l ON vp.vessel_id = l.vessel_id AND vp.timestamp = l.max_ts
     """).fetchall()
     
     conn.close()
     
+    pos_dict = {}
+    for p in positions:
+        pos_dict[p[1]] = {
+            "lat": p[3],
+            "lon": p[4],
+            "heading": p[5],
+            "speed_knots": p[6],
+            "destination_id": p[7],
+            "destination_name": p[8],
+            "cargo_volume_m3": p[9],
+            "status": p[10]
+        }
+    
+    result = []
+    for v in vessels:
+        vessel_data = {
+            "id": v[0],
+            "name": v[1],
+            "capacity_m3": v[2],
+            "imo": v[3],
+            "position": pos_dict.get(v[0])
+        }
+        result.append(vessel_data)
+    
+    return {"vessels": result}
+
+
+@app.get("/vessels/positions")
+async def get_vessel_positions(hours: int = Query(default=24, le=168)):
+    """Get vessel positions for the last N hours."""
+    conn = get_db()
+    
+    cutoff = datetime.now() - timedelta(hours=hours)
+    
+    result = conn.execute("""
+        SELECT timestamp, vessel_id, vessel_name, lat, lon, heading, 
+               speed_knots, destination_id, destination_name, cargo_volume_m3, status
+        FROM vessel_positions
+        WHERE timestamp >= ?
+        ORDER BY vessel_id, timestamp
+    """, [cutoff]).fetchall()
+    conn.close()
+    
+    positions = []
+    for row in result:
+        positions.append({
+            "timestamp": row[0].isoformat(),
+            "vessel_id": row[1],
+            "vessel_name": row[2],
+            "lat": row[3],
+            "lon": row[4],
+            "heading": row[5],
+            "speed_knots": row[6],
+            "destination_id": row[7],
+            "destination_name": row[8],
+            "cargo_volume_m3": row[9],
+            "status": row[10]
+        })
+    
+    return {"count": len(positions), "positions": positions}
+
+
+@app.get("/vessels/{vessel_id}/trail")
+async def get_vessel_trail(vessel_id: str, hours: int = Query(default=48, le=168)):
+    """Get position trail for a specific vessel."""
+    conn = get_db()
+    
+    cutoff = datetime.now() - timedelta(hours=hours)
+    
+    result = conn.execute("""
+        SELECT timestamp, lat, lon, heading, speed_knots, status
+        FROM vessel_positions
+        WHERE vessel_id = ? AND timestamp >= ?
+        ORDER BY timestamp
+    """, [vessel_id, cutoff]).fetchall()
+    conn.close()
+    
+    trail = []
+    for row in result:
+        trail.append({
+            "timestamp": row[0].isoformat(),
+            "lat": row[1],
+            "lon": row[2],
+            "heading": row[3],
+            "speed_knots": row[4],
+            "status": row[5]
+        })
+    
+    return {"vessel_id": vessel_id, "trail": trail}
+
+
+@app.get("/pipelines/flow")
+async def get_pipeline_flow_summary():
+    """Get current flow for all pipelines."""
+    conn = get_db()
+    
+    result = conn.execute("""
+        WITH latest AS (
+            SELECT pipeline_id, MAX(timestamp) as max_ts
+            FROM pipeline_flow
+            GROUP BY pipeline_id
+        )
+        SELECT pf.pipeline_id, pf.pipeline_name, pf.flow_mscm_hour, 
+               pf.pressure_bar, pf.utilization_pct
+        FROM pipeline_flow pf
+        JOIN latest l ON pf.pipeline_id = l.pipeline_id AND pf.timestamp = l.max_ts
+    """).fetchall()
+    conn.close()
+    
+    flows = []
+    for row in result:
+        flows.append({
+            "pipeline_id": row[0],
+            "pipeline_name": row[1],
+            "flow_mscm_hour": round(row[2], 2),
+            "pressure_bar": round(row[3], 1),
+            "utilization_pct": round(row[4], 1)
+        })
+    
+    return {"flows": flows}
+
+
+@app.get("/pipelines/{pipeline_id}/flow")
+async def get_pipeline_flow_history(pipeline_id: str, hours: int = Query(default=24, le=168)):
+    """Get flow history for a specific pipeline."""
+    conn = get_db()
+    
+    cutoff = datetime.now() - timedelta(hours=hours)
+    
+    result = conn.execute("""
+        SELECT timestamp, flow_mscm_hour, pressure_bar, temperature_c, utilization_pct
+        FROM pipeline_flow
+        WHERE pipeline_id = ? AND timestamp >= ?
+        ORDER BY timestamp
+    """, [pipeline_id, cutoff]).fetchall()
+    conn.close()
+    
+    history = []
+    for row in result:
+        history.append({
+            "timestamp": row[0].isoformat(),
+            "flow_mscm_hour": round(row[1], 2),
+            "pressure_bar": round(row[2], 1),
+            "temperature_c": round(row[3], 1),
+            "utilization_pct": round(row[4], 1)
+        })
+    
+    return {"pipeline_id": pipeline_id, "history": history}
+
+
+@app.get("/production")
+async def get_production(days: int = Query(default=7, le=30)):
+    """Get production summary by platform."""
+    conn = get_db()
+    
+    cutoff = datetime.now() - timedelta(days=days)
+    
+    result = conn.execute("""
+        SELECT platform_id, platform_name,
+               AVG(gas_production_mscm) as avg_gas,
+               AVG(oil_production_kbbl) as avg_oil,
+               SUM(gas_production_mscm) as total_gas,
+               SUM(oil_production_kbbl) as total_oil
+        FROM production
+        WHERE date >= ?
+        GROUP BY platform_id, platform_name
+        ORDER BY total_gas DESC
+    """, [cutoff.date()]).fetchall()
+    conn.close()
+    
+    production = []
+    for row in result:
+        production.append({
+            "platform_id": row[0],
+            "platform_name": row[1],
+            "avg_gas_mscm_day": round(row[2], 2),
+            "avg_oil_kbbl_day": round(row[3], 2),
+            "total_gas_mscm": round(row[4], 2),
+            "total_oil_kbbl": round(row[5], 2)
+        })
+    
+    return {"days": days, "production": production}
+
+
+@app.get("/prices")
+async def get_prices(days: int = Query(default=30, le=365)):
+    """Get price history."""
+    conn = get_db()
+    
+    cutoff = datetime.now() - timedelta(days=days)
+    
+    result = conn.execute("""
+        SELECT date, brent_usd_bbl, ttf_eur_mwh, nbp_gbp_therm, usd_nok
+        FROM prices
+        WHERE date >= ?
+        ORDER BY date
+    """, [cutoff.date()]).fetchall()
+    conn.close()
+    
+    prices = []
+    for row in result:
+        prices.append({
+            "date": row[0].isoformat(),
+            "brent_usd_bbl": row[1],
+            "ttf_eur_mwh": row[2],
+            "nbp_gbp_therm": row[3],
+            "usd_nok": row[4]
+        })
+    
+    # Get latest prices
+    latest = prices[-1] if prices else None
+    
     return {
-        "prices": [
-            {
-                "symbol": row[0],
-                "price": round(row[1], 2),
-                "open": round(row[2], 2),
-                "volume": row[3],
-                "change_pct": round(row[4], 2)
-            }
-            for row in prices
-        ],
-        "exchange_activity": [
-            {
-                "exchange_id": row[0],
-                "total_value": round(row[1], 2),
-                "trade_count": row[2]
-            }
-            for row in exchange_volume
-        ]
+        "latest": latest,
+        "history": prices
+    }
+
+
+@app.get("/summary")
+async def get_summary():
+    """Get overall system summary."""
+    conn = get_db()
+    
+    # Total pipeline flow
+    flow = conn.execute("""
+        WITH latest AS (
+            SELECT pipeline_id, MAX(timestamp) as max_ts
+            FROM pipeline_flow
+            GROUP BY pipeline_id
+        )
+        SELECT SUM(pf.flow_mscm_hour) as total_flow
+        FROM pipeline_flow pf
+        JOIN latest l ON pf.pipeline_id = l.pipeline_id AND pf.timestamp = l.max_ts
+    """).fetchone()[0]
+    
+    # Total production
+    production = conn.execute("""
+        SELECT SUM(gas_production_mscm), SUM(oil_production_kbbl)
+        FROM production
+        WHERE date = (SELECT MAX(date) FROM production)
+    """).fetchone()
+    
+    # Latest prices
+    prices = conn.execute("""
+        SELECT brent_usd_bbl, ttf_eur_mwh
+        FROM prices
+        ORDER BY date DESC
+        LIMIT 1
+    """).fetchone()
+    
+    # Active vessels
+    vessels = conn.execute("""
+        SELECT COUNT(DISTINCT vessel_id)
+        FROM vessel_positions
+        WHERE timestamp >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
+    """).fetchone()[0]
+    
+    conn.close()
+    
+    return {
+        "total_flow_mscm_hour": round(flow, 2) if flow else 0,
+        "total_flow_bcm_day": round(flow * 24 / 1000, 3) if flow else 0,
+        "gas_production_mscm_day": round(production[0], 2) if production else 0,
+        "oil_production_kbbl_day": round(production[1], 2) if production else 0,
+        "brent_usd_bbl": prices[0] if prices else 0,
+        "ttf_eur_mwh": prices[1] if prices else 0,
+        "active_lng_vessels": vessels
     }
 
 

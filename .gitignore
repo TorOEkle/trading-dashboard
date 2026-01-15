@@ -1,0 +1,4 @@
+.venv/
+frontend/node_modules/
+frontend/.vscode/
+backend/__pycache__/
