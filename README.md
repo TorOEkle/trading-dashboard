@@ -2,7 +2,7 @@
 
 A real-time visualization of Norwegian gas pipelines, LNG vessels, offshore platforms, and terminals exporting to Europe.
 
-![NORFLOW Dashboard](screenshot.png)
+![NORFLOW Dashboard](preview.png)
 
 ## Features
 
